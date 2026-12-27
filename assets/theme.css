@@ -1,0 +1,161 @@
+.stMainBlockContainer {
+  max-width: 77rem;
+  padding-top: 3.5rem;
+}
+
+.st-key-hero {
+  padding: clamp(1.5rem, 3vw, 2.4rem);
+  margin-bottom: .5rem;
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(ellipse at 93% 120%, #367267 0%, transparent 55%),
+    repeating-linear-gradient(120deg, transparent 0 40px, #c4ffd009 40px 41px),
+    #112f33;
+  box-shadow: 0 12px 25px #113d3518;
+}
+
+.st-key-hero h1 {
+  max-width: 11ch;
+  padding: 0;
+  color: #fbfff8;
+  font: 600 clamp(2.6rem, 5.6vw, 4.65rem)/1.04 Georgia, Cambria, serif;
+  letter-spacing: -.055em;
+}
+
+.st-key-hero .stMarkdown p {
+  max-width: 43ch;
+  margin: 0;
+  color: #d9e9df;
+  font-size: 1.08rem;
+}
+
+.st-key-demo_downloads button {
+  background: #d8ef9e;
+  border-color: transparent;
+  color: #122f32;
+  font-weight: 650;
+}
+
+.st-key-demo_downloads {
+  margin-top: .35rem;
+}
+
+.st-key-demo_downloads button:hover {
+  background: #edffc7;
+  border-color: #edffc7;
+  color: #122f32;
+}
+
+.st-key-hero_art {
+  position: relative;
+  width: min(100%, 19.5rem);
+  margin-inline: auto;
+  border: 1px solid #c8eea0a0;
+  border-radius: 1.1rem;
+  overflow: hidden;
+  box-shadow: 14px 14px 0 #d8ef9e19;
+  background: #1a413e;
+}
+
+.st-key-hero_art img {
+  display: block;
+  aspect-ratio: 1.25;
+  object-fit: cover;
+  object-position: center 43%;
+}
+
+.st-key-hero_art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, #173c3e75, transparent 30%, transparent 70%, #173c3e75),
+    linear-gradient(0deg, #193e42a0, transparent 30%, transparent 80%, #173c3e55),
+    linear-gradient(0deg, transparent 54%, #dbf4acbd 54% 54.5%, transparent 54.5%);
+}
+
+.st-key-controls,
+.st-key-result {
+  background: #ffffff;
+  box-shadow: 0 5px 16px #102f2910;
+}
+
+.st-key-controls h3,
+.st-key-result h3 {
+  padding-top: 0;
+}
+
+.st-key-upload [data-testid="stFileUploaderDropzone"] {
+  border: 1px dashed #72a896;
+}
+
+.st-key-analyze button {
+  min-height: 2.8rem;
+  font-weight: 650;
+}
+
+.preview-placeholder {
+  min-height: clamp(13rem, 26vw, 18rem);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  text-align: center;
+  padding: 1.5rem;
+  border: 1px dashed #94b9ad;
+  border-radius: .9rem;
+  background:
+    radial-gradient(ellipse at center, #d8ebe1, transparent 70%),
+    radial-gradient(#afd3c3 1px, transparent 1px) 0 0 / 15px 15px,
+    #f1f8f4;
+  color: #32584f;
+}
+
+.preview-placeholder p {
+  margin: 0;
+  font-weight: 550;
+}
+
+.preview-focus {
+  width: 4rem;
+  aspect-ratio: 1;
+  color: #377366;
+  background:
+    radial-gradient(circle, currentColor 0 3px, transparent 3px),
+    linear-gradient(currentColor, currentColor) 0 0 / 1.2rem 2px,
+    linear-gradient(currentColor, currentColor) 0 0 / 2px 1.2rem,
+    linear-gradient(currentColor, currentColor) 100% 0 / 1.2rem 2px,
+    linear-gradient(currentColor, currentColor) 100% 0 / 2px 1.2rem,
+    linear-gradient(currentColor, currentColor) 0 100% / 1.2rem 2px,
+    linear-gradient(currentColor, currentColor) 0 100% / 2px 1.2rem,
+    linear-gradient(currentColor, currentColor) 100% 100% / 1.2rem 2px,
+    linear-gradient(currentColor, currentColor) 100% 100% / 2px 1.2rem;
+  background-repeat: no-repeat;
+}
+
+.st-key-result p.verdict {
+  display: inline-block;
+  margin: 0;
+  padding: .25rem .8rem .35rem;
+  border-radius: .72rem;
+  background: #dcefe5;
+  color: #15523e;
+  font: 600 2rem/1.2 Georgia, Cambria, serif;
+}
+
+.st-key-result p.verdict.fake {
+  background: #fae2d8;
+  color: #873d2b;
+}
+
+@media (max-width: 640px) {
+  .st-key-hero [data-testid="stColumn"]:has(.st-key-hero_art) {
+    display: none;
+  }
+
+  .st-key-hero h1 {
+    max-width: 14ch;
+    font-size: clamp(2.35rem, 10vw, 3.3rem);
+  }
+}
