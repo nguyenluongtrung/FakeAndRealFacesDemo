@@ -3,6 +3,7 @@
 import numpy as np
 from PIL import Image
 import torch
+from torchvision.models import ConvNeXt
 
 from inference import LoadedModel, Prediction
 
@@ -20,7 +21,10 @@ def render_gradcam(
         with torch.enable_grad():
             features.requires_grad_(True)
             pooled = model.avgpool(features)
-            logits = model.classifier(torch.flatten(pooled, 1))
+            # ConvNeXt normalizes the 4D tensor before flattening inside its classifier.
+            if not isinstance(model, ConvNeXt):
+                pooled = torch.flatten(pooled, 1)
+            logits = model.classifier(pooled)
             expected = logits.new_tensor([prediction.logits])
             torch.testing.assert_close(logits.detach(), expected, rtol=1e-4, atol=1e-5)
             (gradients,) = torch.autograd.grad(logits[0, prediction.class_index], features)

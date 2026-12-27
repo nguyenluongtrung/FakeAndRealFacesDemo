@@ -19,7 +19,9 @@ from inference import (
     DEFAULT_MODEL,
     MAX_IMAGE_BYTES,
     MODEL_SPECS,
+    CheckpointError,
     ImageInputError,
+    LoadedModel,
     decode_image,
     load_model,
     predict,
@@ -29,6 +31,8 @@ from inference import (
 
 
 EFFICIENTNET = "efficientnet_b3_e03ft"
+CONVNEXT = "convnext_tiny_e07"
+MOBILENET_KD = "mobilenet_v3_large_e13"
 APP = Path(__file__).resolve().parents[1] / "app.py"
 
 
@@ -47,7 +51,7 @@ def fixture_png(background="peachpuff"):
 class CheckpointSmokeTest(unittest.TestCase):
     def test_real_checkpoint_inference_and_gradcam(self):
         image = decode_image(fixture_png())
-        inputs = {DEFAULT_MODEL: (39, 224), EFFICIENTNET: (26, 300)}
+        inputs = {DEFAULT_MODEL: (39, 224), EFFICIENTNET: (26, 300), CONVNEXT: (None, 224), MOBILENET_KD: (None, 224)}
         devices = ["cpu", "cuda:0"] if torch.cuda.is_available() else ["cpu"]
         for key, (epoch, size) in inputs.items():
             for device in devices:
@@ -62,11 +66,32 @@ class CheckpointSmokeTest(unittest.TestCase):
                     self.assertEqual(len(prediction.logits), 2)
                     self.assertTrue(all(map(math.isfinite, prediction.logits)))
                     self.assertAlmostEqual(sum(prediction.scores), 1.0, places=6)
-                    self.assertEqual(prediction.class_index, torch.tensor(prediction.logits).argmax().item())
+                    if key in (CONVNEXT, MOBILENET_KD):
+                        expected = int(prediction.scores[1] >= 0.5)
+                    else:
+                        expected = torch.tensor(prediction.logits).argmax().item()
+                    self.assertEqual(prediction.class_index, expected)
                     overlay = render_gradcam(loaded, batch, prediction, image)
                     self.assertEqual(overlay.size, image.size)
                     self.assertEqual(overlay.mode, "RGB")
                     self.assertTrue(all(parameter.grad is None for parameter in loaded.model.parameters()))
+
+    def test_equal_scores_use_each_models_decision_rule(self):
+        logits = torch.zeros(1, 2)
+        for key, expected in ((DEFAULT_MODEL, "Real"), (EFFICIENTNET, "Real"),
+                              (CONVNEXT, "Fake"), (MOBILENET_KD, "Fake")):
+            with self.subTest(model=key):
+                loaded = LoadedModel(torch.nn.Identity(), MODEL_SPECS[key], torch.device("cpu"))
+                prediction = predict(loaded, logits)
+                self.assertEqual(prediction.scores, (0.5, 0.5))
+                self.assertEqual(prediction.label, expected)
+
+    def test_raw_checkpoint_rejects_missing_and_unexpected_keys(self):
+        path = inference.CHECKPOINT_DIR / MODEL_SPECS[MOBILENET_KD].filename
+        with patch("inference.torch.load", return_value={"unexpected": torch.zeros(1)}) as read:
+            with self.assertRaisesRegex(CheckpointError, f"{path.name} không tương thích"):
+                load_model(MOBILENET_KD)
+        read.assert_called_once_with(path, map_location="cpu", weights_only=True)
 
     def test_empty_heatmap_keeps_original_pixels(self):
         image = decode_image(fixture_png())
@@ -190,14 +215,16 @@ class AppFlowTest(unittest.TestCase):
 
     def test_demo_samples_show_source_and_live_misclassifications(self):
         expected_predictions = {
-            FEATURED_SAMPLE: ("Fake", "Fake"),
-            "jessica-meir.jpg": ("Real", "Real"),
-            "stylegan2-portrait.jpg": ("Fake", "Real"),
-            "this-person-does-not-exist.jpg": ("Real", "Real"),
+            FEATURED_SAMPLE: ("Fake", "Fake", "Real", "Fake"),
+            "jessica-meir.jpg": ("Real", "Real", "Real", "Real"),
+            "stylegan2-portrait.jpg": ("Fake", "Real", "Real", "Real"),
+            "this-person-does-not-exist.jpg": ("Real", "Real", "Real", "Real"),
         }
+        models = (DEFAULT_MODEL, EFFICIENTNET, CONVNEXT, MOBILENET_KD)
         self.app.run()
         self.assert_no_prediction()
-        for model_index, model_key in enumerate((DEFAULT_MODEL, EFFICIENTNET)):
+        self.assertEqual(self.app.selectbox(key="model").options, [MODEL_SPECS[key].name for key in models])
+        for model_index, model_key in enumerate(models):
             self.app.selectbox(key="model").set_value(model_key).run()
             for filename, expected in expected_predictions.items():
                 with self.subTest(model=model_key, sample=filename):
@@ -247,7 +274,10 @@ class AppFlowTest(unittest.TestCase):
             self.upload()
             self.assertTrue(self.app.button(key="analyze").disabled)
             self.assertIn(missing.name, self.app.error[0].value)
-            self.assertEqual(self.app.code[0].value, MODEL_SPECS[EFFICIENTNET].filename)
+            listed_files = self.app.code[0].value.splitlines()
+            self.assertNotIn(missing.name, listed_files)
+            for key in (EFFICIENTNET, CONVNEXT, MOBILENET_KD):
+                self.assertIn(MODEL_SPECS[key].filename, listed_files)
             self.app.selectbox(key="model").set_value(EFFICIENTNET).run()
             self.app.button(key="analyze").click().run()
             self.assert_prediction(MODEL_SPECS[EFFICIENTNET].name)

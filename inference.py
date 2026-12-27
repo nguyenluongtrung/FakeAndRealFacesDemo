@@ -37,11 +37,12 @@ IMAGE_EXTENSIONS = tuple(extension for extensions in IMAGE_FORMATS.values() for 
 class ModelSpec:
     name: str
     filename: str
-    epoch: int
-    sha256: str
+    epoch: int | None
+    sha256: str | None
     image_size: int
     interpolation: InterpolationMode
     build: Callable[[], nn.Module]
+    fake_threshold: float | None = None
 
 
 def build_mobilenet() -> nn.Module:
@@ -56,9 +57,15 @@ def build_efficientnet() -> nn.Module:
     return model
 
 
+def build_convnext() -> nn.Module:
+    model = models.convnext_tiny(weights=None)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(LABELS))
+    return model
+
+
 MODEL_SPECS = {
     DEFAULT_MODEL: ModelSpec(
-        name="MobileNetV3-Large E12",
+        name="MobileNetV3-Large E12 (không KD)",
         filename="mobilenet_v3_large_e12_epoch39.pt",
         epoch=39,
         sha256="9c619522ae6d9a6b5731236e01b113386e0cbe00700735191c61c134bf751f77",
@@ -74,6 +81,26 @@ MODEL_SPECS = {
         image_size=300,
         interpolation=InterpolationMode.BICUBIC,
         build=build_efficientnet,
+    ),
+    "convnext_tiny_e07": ModelSpec(
+        name="ConvNeXt-Tiny E07",
+        filename="e7_best_model.pth",
+        epoch=None,
+        sha256=None,
+        image_size=224,
+        interpolation=InterpolationMode.BILINEAR,
+        build=build_convnext,
+        fake_threshold=0.5,
+    ),
+    "mobilenet_v3_large_e13": ModelSpec(
+        name="MobileNetV3-Large E13 (KD T=3)",
+        filename="e13_best_model.pth",
+        epoch=None,
+        sha256=None,
+        image_size=224,
+        interpolation=InterpolationMode.BILINEAR,
+        build=build_mobilenet,
+        fake_threshold=0.5,
     ),
 }
 
@@ -105,6 +132,8 @@ class Prediction:
 
 
 def _verify_sha256(stream: BinaryIO, spec: ModelSpec) -> None:
+    if spec.sha256 is None:
+        return
     digest = hashlib.file_digest(stream, "sha256").hexdigest()
     if digest != spec.sha256:
         raise CheckpointError(
@@ -122,14 +151,20 @@ def verify_checkpoint(model_key: str) -> None:
 
 
 def load_model(model_key: str, device: str | torch.device = "cpu") -> LoadedModel:
-    """Load the registered checkpoint after checking the same file handle's digest."""
+    """Load a raw state dict or a checkpoint with verified training metadata."""
     spec = MODEL_SPECS[model_key]
     device = torch.device(device)
+    path = CHECKPOINT_DIR / spec.filename
     try:
-        with (CHECKPOINT_DIR / spec.filename).open("rb") as stream:
-            _verify_sha256(stream, spec)
-            stream.seek(0)
-            checkpoint = torch.load(stream, map_location="cpu", weights_only=True)
+        if spec.sha256 is None:
+            checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+        else:
+            with path.open("rb") as stream:
+                _verify_sha256(stream, spec)
+                stream.seek(0)
+                checkpoint = torch.load(stream, map_location="cpu", weights_only=True)
+    except FileNotFoundError as exc:
+        raise CheckpointError(f"Thiếu tệp `checkpoints/{spec.filename}`.") from exc
     except CheckpointError:
         raise
     except Exception as exc:
@@ -137,16 +172,21 @@ def load_model(model_key: str, device: str | torch.device = "cpu") -> LoadedMode
 
     if not isinstance(checkpoint, dict):
         raise CheckpointError(f"Dữ liệu trong {spec.filename} không đúng cấu trúc của tệp trọng số.")
-    epoch = checkpoint.get("epoch")
-    if type(epoch) is not int or epoch != spec.epoch:
-        raise CheckpointError(f"Tệp {spec.filename} cần epoch {spec.epoch}, nhưng đọc được {epoch!r}.")
-    state = checkpoint.get("model_state_dict")
-    if not isinstance(state, dict):
-        raise CheckpointError(f"Trường model_state_dict trong {spec.filename} bị thiếu hoặc không hợp lệ.")
+    state = checkpoint
+    if spec.epoch is not None:
+        epoch = checkpoint.get("epoch")
+        if type(epoch) is not int or epoch != spec.epoch:
+            raise CheckpointError(f"Tệp {spec.filename} cần epoch {spec.epoch}, nhưng đọc được {epoch!r}.")
+        state = checkpoint.get("model_state_dict")
+        if not isinstance(state, dict):
+            raise CheckpointError(f"Trường model_state_dict trong {spec.filename} bị thiếu hoặc không hợp lệ.")
 
     model = spec.build()
     try:
         model.load_state_dict(state, strict=True)
+    except (RuntimeError, TypeError, ValueError) as exc:
+        raise CheckpointError(f"Trọng số trong {spec.filename} không tương thích với {spec.name}. {exc}") from exc
+    try:
         model.to(device).eval().requires_grad_(False)
     except (RuntimeError, ValueError) as exc:
         raise CheckpointError(f"Không khởi tạo được {spec.name} trên {device}. {exc}") from exc
@@ -194,8 +234,13 @@ def predict(loaded: LoadedModel, batch: torch.Tensor) -> Prediction:
         if logits.shape != (1, len(LABELS)) or not torch.isfinite(logits).all().item():
             raise RuntimeError("Mô hình không trả về hai giá trị logit hữu hạn.")
         scores = logits.softmax(dim=1)
+        threshold = loaded.spec.fake_threshold
+        if threshold is None:
+            class_index = logits.argmax(dim=1).item()
+        else:
+            class_index = int(scores[0, 1].item() >= threshold)
         return Prediction(
-            class_index=logits.argmax(dim=1).item(),
+            class_index=class_index,
             logits=tuple(logits[0].tolist()),
             scores=tuple(scores[0].tolist()),
         )

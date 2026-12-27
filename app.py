@@ -141,7 +141,10 @@ def render_result(
     label = analysis.prediction.label
     st.subheader("Kết quả phân tích", anchor=False)
     st.markdown(f'<p class="verdict {label.lower()}">{DISPLAY_LABELS[label]}</p>', unsafe_allow_html=True)
-    st.caption(f"{spec.name} · Trọng số ở epoch {spec.epoch} · {device.upper()}")
+    model_details = [spec.name]
+    if spec.epoch is not None:
+        model_details.append(f"Trọng số ở epoch {spec.epoch}")
+    st.caption(" · ".join([*model_details, device.upper()]))
     if sample is not None:
         if label == sample.label:
             st.success("Dự đoán khớp với nhãn gốc.", icon=":material/check_circle:")
